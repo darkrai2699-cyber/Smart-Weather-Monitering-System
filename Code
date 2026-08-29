@@ -1,0 +1,172 @@
+notification // Smart Weather Monitoring System (combined)
+// Rain Alert Notification Added
+
+#define BLYNK_TEMPLATE_ID "TMPL3xIlixxUw"
+#define BLYNK_TEMPLATE_NAME "wheather monitoring system"
+#define BLYNK_AUTH_TOKEN "qKm_jqGbJ0Tu3B64n_E1nwoKvnS4fZAl"
+
+#include <WiFi.h>
+#include <BlynkSimpleEsp32.h>
+#include <Wire.h>
+#include <LiquidCrystal_I2C.h>
+#include <DHT.h>
+#include <Adafruit_BMP085.h>
+
+char ssid[] = "realme X7 5G Sonu";
+char pass[] = "sonu1234";
+
+LiquidCrystal_I2C lcd(0x27, 16, 2);
+
+#define DHTPIN 4
+#define DHTTYPE DHT11
+#define LDR_PIN 34
+#define RAIN_PIN 35
+
+DHT dht(DHTPIN, DHTTYPE);
+Adafruit_BMP085 bmp;
+
+float temperature = 0, humidity = 0;
+float pressure = 0, altitude = 0;
+int lightValue = 0, rainValue = 0;
+
+String weatherPrediction = "Unknown";
+
+BlynkTimer timer;
+int page = 0;
+
+// Prevent repeated notifications
+bool rainNotificationSent = false;
+
+void sendSensorData();
+void lcdDisplay();
+
+void setup() {
+
+  Serial.begin(115200);
+
+  Wire.begin(21, 22);
+
+  lcd.init();
+  lcd.backlight();
+  lcd.print("Weather System");
+
+  dht.begin();
+
+  if (!bmp.begin()) {
+    lcd.clear();
+    lcd.print("BMP ERROR");
+    while (1);
+  }
+
+  Blynk.begin(BLYNK_AUTH_TOKEN, ssid, pass);
+
+  timer.setInterval(2000L, sendSensorData);
+  timer.setInterval(4000L, lcdDisplay);
+}
+
+void loop() {
+
+  Blynk.run();
+  timer.run();
+}
+
+void sendSensorData() {
+
+  temperature = dht.readTemperature();
+  humidity = dht.readHumidity();
+
+  if (isnan(temperature) || isnan(humidity))
+    return;
+
+  lightValue = analogRead(LDR_PIN);
+  rainValue = analogRead(RAIN_PIN);
+
+  // BMP180 readings
+  bmp.readTemperature();
+  pressure = bmp.readPressure() / 100.0;
+  altitude = bmp.readAltitude(101325);
+
+  // Weather Prediction
+  if (pressure > 1018)
+    weatherPrediction = "Sunny";
+  else if (pressure > 1005)
+    weatherPrediction = "Cloudy";
+  else
+    weatherPrediction = "Rain Expected";
+
+  // Send values to Blynk
+  Blynk.virtualWrite(V0, temperature);
+  Blynk.virtualWrite(V1, humidity);
+  Blynk.virtualWrite(V2, pressure);
+  Blynk.virtualWrite(V3, altitude);
+  Blynk.virtualWrite(V4, lightValue);
+  Blynk.virtualWrite(V5, rainValue);
+  Blynk.virtualWrite(V6, weatherPrediction);
+  Blynk.virtualWrite(V7, (rainValue < 1800) ? "RAIN DETECTED" : "No Rain");
+
+  //=========================
+  // Rain Alert Notification
+  //=========================
+  if (rainValue < 1800) {
+
+    if (!rainNotificationSent) {
+
+      Blynk.logEvent("rain_alert", "🌧️ Rain Detected! Please check outside.");
+
+      rainNotificationSent = true;
+    }
+
+  } else {
+
+    rainNotificationSent = false;
+
+  }
+
+}
+
+void lcdDisplay() {
+
+  lcd.clear();
+
+  switch (page) {
+
+    case 0:
+      lcd.print("Temperature:");
+      lcd.print(temperature, 1);
+      lcd.print((char)223);
+      lcd.print("C");
+      lcd.setCursor(0, 1);
+      lcd.print("Humidity:");
+      lcd.print(humidity, 0);
+      lcd.print("%");
+      break;
+
+    case 1:
+      lcd.print("Pressure");
+      lcd.setCursor(0, 1);
+      lcd.print(pressure, 1);
+      lcd.print(" hPa");
+      break;
+
+    case 2:
+      lcd.print("Altitude");
+      lcd.setCursor(0, 1);
+      lcd.print(altitude, 1);
+      lcd.print(" m");
+      break;
+
+    case 3:
+      lcd.print(rainValue < 1800 ? "RAIN DETECTED" : "No Rain");
+      lcd.setCursor(0, 1);
+      lcd.print(weatherPrediction);
+      break;
+
+    case 4:
+      lcd.print("Light");
+      lcd.setCursor(0, 1);
+      lcd.print(lightValue > 2500 ? "Night" : "Day");
+      break;
+  }
+
+  page = (page + 1) % 5;
+}
